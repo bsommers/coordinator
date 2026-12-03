@@ -236,10 +236,15 @@ def _pkg_info(d: Path) -> tuple[set[str], set[str]]:
 def infer_edges_by_name(projects: list[Project]) -> dict[str, set[str]]:
     """Opt-in: A -> B when A's manifest depends on a package name that exactly one scanned
     project publishes. Ambiguous names (published by several projects) are skipped, as are
-    self-references. Heuristic: a same-named registry package can still false-match."""
+    self-references. Only projects with at least one commit count as publishers: an
+    uncommitted scaffold (e.g. `uv init rich`) carries a placeholder name that shadows the
+    registry package. Heuristic: a same-named registry package can still false-match."""
     info = {p.key: _pkg_info(Path(p.path)) for p in projects}
+    committed = {p.key for p in projects if p.last_commit_ts > 0}
     owners: dict[str, set[str]] = {}
     for k, (own, _) in info.items():
+        if k not in committed:
+            continue
         for n in own:
             owners.setdefault(n, set()).add(k)
     edges: dict[str, set[str]] = {p.key: set() for p in projects}

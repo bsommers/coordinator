@@ -88,9 +88,32 @@ def test_infer_edges_by_name_skips_ambiguous_and_self(tmp_path):
     (tmp_path / "b" / "pyproject.toml").write_text('[project]\nname = "beta-pkg"\n')
     (tmp_path / "c" / "package.json").write_text('{"name": "dup", "dependencies": {"alpha": "1"}}')
     (tmp_path / "d" / "Cargo.toml").write_text('[package]\nname = "dup"\n[dependencies]\nbeta-pkg = "1"\n')
-    ps = [Project(key=n, path=str(tmp_path / n), name=n) for n in "abcd"]
+    ps = [Project(key=n, path=str(tmp_path / n), name=n, last_commit_ts=1) for n in "abcd"]
     e = graph.infer_edges_by_name(ps)
     assert e["a"] == {"b"}          # dup is ambiguous (c and d), self-ref skipped
     assert e["c"] == {"a"} and e["d"] == {"b"}
     assert graph.full_graph(ps)[1] == set()  # off by default
     assert ("a", "b") in graph.full_graph(ps, names=True)[1]
+
+
+def test_infer_edges_by_name_ignores_uncommitted_publishers(tmp_path):
+    for n in ("app", "scratch", "lib", "lib2"):
+        (tmp_path / n).mkdir()
+    (tmp_path / "app" / "pyproject.toml").write_text(
+        '[project]\nname = "app"\ndependencies = ["rich", "shared"]\n')
+    # `uv init rich`-style scaffold with no commits: must not capture the registry name
+    (tmp_path / "scratch" / "pyproject.toml").write_text('[project]\nname = "rich"\n')
+    (tmp_path / "lib" / "pyproject.toml").write_text('[project]\nname = "shared"\n')
+    (tmp_path / "lib2" / "pyproject.toml").write_text('[project]\nname = "shared"\n')
+    ts = {"app": 1, "scratch": 0, "lib": 1, "lib2": 0}
+    ps = [Project(key=n, path=str(tmp_path / n), name=n, last_commit_ts=t) for n, t in ts.items()]
+    e = graph.infer_edges_by_name(ps)
+    assert e["app"] == {"lib"}  # scratch ignored; uncommitted lib2 does not make "shared" ambiguous
+    assert graph.infer_edges(ps)["app"] == set()  # local-path inference unaffected
+
+
+def test_tui_graph_frame_uses_cached_lines_and_clamps_offset():
+    from coordinator import tui
+    gl = [f"line{i}" for i in range(50)]
+    out = tui.frame(None, None, None, 10_000, 0, 80, 13, False, True, False, gl)
+    assert out[2:] == gl[40:]  # body = 10 lines, clamped to the last page

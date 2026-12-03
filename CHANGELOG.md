@@ -4,6 +4,10 @@ All notable changes to this project are documented here. Format: [Keep a Changel
 
 ## [Unreleased]
 
+### Fixed
+- TUI graph view: scroll offset is clamped (no dead `k` presses after scrolling past the end); enter is ignored in the graph view and on an empty list; graph lines are cached until `t`/`r`/`s` instead of rebuilt on every key.
+- `graph --infer-names`: projects with no commits no longer count as package publishers, so an uncommitted scaffold (e.g. `uv init rich`) stops attracting edges meant for the registry package.
+
 ## [v0.2.0] - 2026-11-18
 
 ### Added

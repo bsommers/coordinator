@@ -12,12 +12,18 @@ from .store import Store
 HELP = "j/k move  g graph  1/2/3/a horizon  t track  r refresh  s scan  enter detail  q quit"
 
 
+def graph_view(store: Store, names: bool = False) -> list[str]:
+    projs = store.all()
+    edges, inferred, comps = graph.full_graph(projs, names=names)
+    return view.graph_lines(sorted(p.key for p in projs), edges, comps, inferred)
+
+
 def frame(cfg: Config, store: Store, hz: int | None, sel: int, now: int, width: int,
-          height: int, detail: bool, show_graph: bool = False, names: bool = False) -> list[str]:
+          height: int, detail: bool, show_graph: bool = False, names: bool = False,
+          gl: list[str] | None = None) -> list[str]:
     if show_graph:
-        projs = store.all()
-        edges, inferred, comps = graph.full_graph(projs, names=names)
-        gl = view.graph_lines(sorted(p.key for p in projs), edges, comps, inferred)
+        if gl is None:
+            gl = graph_view(store, names)
         body = height - 3
         off = max(0, min(sel, len(gl) - body))
         return (["coordinator  graph  (j/k scroll  g back  q quit)"[:width], "-" * min(width, 100)]
@@ -44,13 +50,19 @@ def _loop(scr, cfg: Config, hz: int | None, graph_mode: bool = False, names: boo
     store = Store(cfg.db_path)
     sel, detail, msg = 0, False, ""
     show_graph = graph_mode
+    gl: list[str] | None = None  # cached graph lines; rebuilt after t/r/s
     while True:
         h, w = scr.getmaxyx()
         now = int(time.time())
         ps = view.select(cfg, store, now, hz, 0)
-        sel = max(0, sel) if show_graph else max(0, min(sel, len(ps) - 1))
+        if show_graph:
+            if gl is None:
+                gl = graph_view(store, names)
+            sel = max(0, min(sel, len(gl) - (h - 3)))
+        else:
+            sel = max(0, min(sel, len(ps) - 1))
         scr.erase()
-        lines = frame(cfg, store, hz, sel, now, w, h, detail, show_graph, names)
+        lines = frame(cfg, store, hz, sel, now, w, h, detail, show_graph, names, gl)
         for y, l in enumerate(lines[:h - 1]):
             scr.addnstr(y, 0, l, w - 1)
         scr.addnstr(h - 1, 0, msg, w - 1)
@@ -69,12 +81,15 @@ def _loop(scr, cfg: Config, hz: int | None, graph_mode: bool = False, names: boo
             hz, sel = int(k), 0
         elif k == "a":
             hz, sel = None, 0
-        elif k in ("\n", "KEY_ENTER"):
-            detail = not detail
+        elif k in ("\n", "\r", "KEY_ENTER"):
+            if not show_graph and ps:
+                detail = not detail
         elif k == "t" and ps:
             (store.untrack if ps[sel].key in store.tracked() else store.track)(ps[sel].key)
             store.commit()
+            gl = None
         elif k in ("r", "s"):
+            gl = None
             try:
                 with engine.lock(cfg):
                     msg = str(engine.scan(cfg, store, full=False) if k == "s" else engine.refresh(cfg, store))
